@@ -37,8 +37,29 @@ export class ModelStore {
       const bytes=await this.read(chunk.file),buffer=new BinaryBuffer(),geometry=new MeshletGeometry();buffer.fromArrayBuffer(bytes);
       new MeshletGeometrySerializationAdapter().deserialize(buffer,geometry);
       const material=this.materials[chunk.material];
-      parts.push({geometry,material,bytes:bytes.byteLength});
+      parts.push({geometry,material,bytes:bytes.byteLength,file:chunk.file});
     }return parts;
+  }
+  async preloadAll(progress=()=>{}){
+    const names=Object.keys(this.manifest.models).filter(name=>!this.models.has(name)&&!this.cached.has(name)&&!this.pending.has(name));
+    let cursor=0,done=0;
+    await Promise.all(Array.from({length:this.concurrency},async()=>{
+      while(cursor<names.length){
+        const name=names[cursor++];
+        if(!this.models.has(name)&&!this.cached.has(name)&&!this.pending.has(name)){
+          const parts=await this.decode(name);
+          if(!this.models.has(name)&&!this.cached.has(name))this.cached.set(name,parts);
+        }
+        progress(++done/names.length);
+      }
+    }));
+  }
+  geometriesByFile(){
+    const map=new Map();
+    for(const parts of [...this.models.values(),...this.cached.values()]){
+      for(const part of parts)if(part.file&&!map.has(part.file))map.set(part.file,part.geometry);
+    }
+    return map;
   }
   retain(name){const r=this.records.get(name);if(!r||!this.models.has(name))throw new Error(`Unloaded model ${name}`);r.refs++;r.lastUsed=this.time;}
   bundle(name) {
@@ -56,8 +77,7 @@ export class ModelStore {
     this.time+=dt;
     for(const [name,r] of this.records)if(!r.pinned&&!r.refs&&!this.pending.has(name)&&this.time-r.lastUsed>this.idleSeconds){
       const parts=this.models.get(name);
-      // Meep 3.26 reclaims BLAS ranges, but geometry IDs and their metadata rows
-      // are not recycled. Keep one identity per visited model (MEEP-012).
+      // Geometry IDs and metadata rows are not recycled (MEEP-012); retain one identity per visited model.
       if(this.residentCache&&parts)this.cached.set(name,parts);
       else for(const part of parts??[])this.dispose(part.geometry);
       this.models.delete(name);this.records.delete(name);this.loadedBytes-=r.bytes;

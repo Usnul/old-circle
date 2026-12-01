@@ -19,21 +19,18 @@ import { ParticipatingMediaSystem } from '@woosh/meep-engine/src/engine/graphics
 import { ParticipatingMedia } from '@woosh/meep-engine/src/engine/graphics3/ParticipatingMedia.js';
 import {VolumetricsParticleSpec} from '@woosh/meep-engine/src/shade/renderer/volumetrics/ParticipatingMediaVolume.js';
 import {MIE_PARTICLES_STANDARD_PRECOMPUTED} from '@woosh/meep-engine/src/core/math/physics/mie/MIE_PARTICLES_STANDARD_PRECOMPUTED.js';
-import { StandardShadeMaterial } from '@woosh/meep-engine/src/shade/renderer/material/StandardShadeMaterial.js';
-import { ShadeDrawSide } from '@woosh/meep-engine/src/shade/renderer/material/ShadeDrawSide.js';
+import {ShadeIndirectLightingMode} from '@woosh/meep-engine/src/shade/renderer/ShadeIndirectLightingMode.js';
 import {TransparencyMode} from '@woosh/meep-engine/src/shade/renderer/material/TransparencyMode.js';
-import { ShadeTexture } from '@woosh/meep-engine/src/shade/renderer/texture/ShadeTexture.js';
-import { ShadeImage } from '@woosh/meep-engine/src/shade/renderer/texture/source/ShadeImage.js';
-import { ColorSpace } from '@woosh/meep-engine/src/shade/renderer/texture/ColorSpace.js';
 import { WorldAudio } from './audio.mjs';
 import { WorldSky } from './sky.mjs';
 import { buildLayout } from '@old-circle/game/world/layout.mjs';
 import { heightAt } from '@old-circle/game/world/regions.mjs';
-import {DUNGEON_MATERIALS} from '@old-circle/game/world/dungeons.mjs';
 import { effect } from './effects.mjs';
 import {WorldVFX} from './particle-vfx.mjs';
 import { PresentationPoses } from './presentation-poses.mjs';
 import {WorldGround} from './ground.mjs';
+import {createWorldMaterials} from './materials.mjs';
+import {GI_CACHE_MANIFEST,loadGICache,WorldGICache} from './gi-cache.mjs';
 import {Characters} from './characters.mjs';
 import {LanternScenery} from './lantern-chain.mjs';
 import {WorldWind} from './wind.mjs';
@@ -56,7 +53,6 @@ import {CombatTrails} from './combat-trails.mjs';
 import {CombatFeedback} from './combat-feedback.mjs';
 import {rangedSightOrigin} from '@old-circle/game/simulation/aim.mjs';
 
-const PALETTE={stone:[.36,.37,.30],stoneLight:[.52,.50,.39],stoneDark:[.20,.24,.22],grass:[.22,.31,.12],grassLight:[.39,.43,.19],bark:[.14,.12,.085],leaf:[.10,.21,.12],leafLight:[.20,.29,.13],brass:[.48,.31,.12],iron:[.20,.23,.24],cloth:[.065,.095,.10],leather:[.12,.07,.035],ember:[1,.37,.06],magic:[.20,.57,.76],bone:[.63,.60,.48],sand:[.48,.32,.19],snow:[.61,.70,.73],ice:[.34,.52,.59],skin:[.34,.22,.15],lining:[.018,.022,.02]};
 const quat=new Quaternion();
 export class WorldView {
   constructor(){this.models=new Map();this.characters=new Map();this.corpses=new Map();this.missiles=new Map();this.transients=[];this.yaw=0;this.pitch=0;this.distance=5.8;this.elapsed=0;this.cameraPosition=null;this.fps=60;this.poses=new PresentationPoses();}
@@ -69,6 +65,9 @@ export class WorldView {
     this.characterRenderer=new Characters(this);
     this.engine=await EngineHarness.bootstrap({configuration:(config,engine)=>{
       engine.renderingEnabled=false;
+      const rc=engine.graphics.renderer_configuration;
+      rc.indirect_lighting_mode=ShadeIndirectLightingMode.ScreenProbes;
+      rc.feature_particles_enabled=true;rc.feature_bloom_enabled=true;rc.feature_ssao_enabled=true;rc.feature_taa_enabled=true;rc.feature_shadows_enabled=true;rc.feature_automatic_exposure_enabled=true;
       config.addSystem(new TransformAttachmentSystem());
       this.scene=EngineHarness.shadeScene(engine);this.scene.atmosphere.enabled=false;
       config.addSystem(new ShadedGeometrySystem(engine.graphics,this.scene));
@@ -97,51 +96,17 @@ export class WorldView {
     this.engine.viewStack.el.classList.add('meep-world');
     const renderer=this.engine.graphics.renderer;
     if(!renderer)throw new Error('Meep could not initialize WebGPU on this browser.');
-    renderer.feature_particles_enabled=true;renderer.feature_bloom_enabled=true;renderer.feature_ssao_enabled=true;renderer.feature_taa_enabled=true;renderer.feature_shadows_enabled=true;
-    renderer.feature_automatic_exposure_enabled=true;renderer.exposure_compensation=0;
+    renderer.exposure_compensation=0;
     // Bound presentation resolution; asset inference never shares the GPU with this view.
     renderer.pixel_ratio=Math.min(devicePixelRatio,1.4);
     const camera=new Camera();camera.fov.set(57);camera.clip_near=.12;camera.clip_far=1100;
     this.cameraTransform=new Transform64();this.cameraEntity=new Entity().add(camera).add(this.cameraTransform).build(this.ecd);
     this.listenerTransform=new Transform64();this.listenerEntity=new Entity().add(new SoundListener()).add(this.listenerTransform).build(this.ecd);
-    this.materials={};for(const [key,color] of Object.entries({...PALETTE,bronze:[.43,.27,.12],timber:[.24,.15,.075],...Object.fromEntries(Object.entries(DUNGEON_MATERIALS).map(([name,spec])=>[name,spec.color]))})){
-      const m=new StandardShadeMaterial();m.diffuse_color.set(...color);m.roughness_factor=key==='iron'?.43:key==='brass'?.38:.92;m.metallic_factor=key==='iron'?.7:key==='brass'?.78:0;
-      if(key==='ember')m.emissive_factor.set(4,1,.08);if(key==='magic')m.emissive_factor.set(.02,.17,.25);
-      this.materials[key]=m;
-    }
-    // Hoods and shoulder cowls are open cloth shells shared by player and enemy outfits.
-    this.materials.cloth.draw_side=ShadeDrawSide.Double;
-    for(const [name,color] of Object.entries({grass:[.16,.24,.075],grassLight:[.30,.34,.12],grassDark:[.075,.13,.055],grassDry:[.24,.22,.105],fernLeaf:[.12,.20,.085]})){
-      this.materials[name]??=new StandardShadeMaterial();this.materials[name].diffuse_color.set(...color);this.materials[name].roughness_factor=.92;
-    }
-    this.materials.path=new StandardShadeMaterial();this.materials.path.diffuse_color.set(.28,.29,.23);
-    this.materials.glassLeaf=new StandardShadeMaterial();this.materials.glassLeaf.diffuse_color.set(.12,.23,.27);
-    this.ground=new WorldGround();await this.ground.start();this.materials.landscape=this.ground.material;
-    this.materials.cloak=new StandardShadeMaterial();
-    this.materials.limestone=new StandardShadeMaterial();
+    this.ground=new WorldGround();await this.ground.start();
+    this.materials=await createWorldMaterials(this.ground);
     this.sky=new WorldSky();
-    const textures={};for(const name of ['stone','ground','bark','stone-normal','ground-normal','bark-normal']){
-      const response=await fetch(`/assets/textures/${name}.png`),bitmap=await createImageBitmap(await response.blob());
-      const image=ShadeImage.fromImageBitmap(bitmap);image.color_space=name.endsWith('-normal')?ColorSpace.None:ColorSpace.SRGB;textures[name]=ShadeTexture.from(image);
-    }
-    for(const name of ['stone','stoneLight','stoneDark','sand','snow','ice'])this.materials[name].texture_albedo=textures.stone;
-    for(const name of ['grass','grassLight','path'])this.materials[name].texture_albedo=textures.ground;
-    this.materials.bark.texture_albedo=textures.bark;
-    for(const name of ['stone','stoneLight','stoneDark','sand','snow','ice'])this.materials[name].texture_normal=textures['stone-normal'];
-    this.materials.landscape.texture_normal=textures['ground-normal'];this.materials.bark.texture_normal=textures['bark-normal'];
-    for(const name of ['iron','brass','bronze','timber','leather','cloth','cloak','limestone',...Object.keys(DUNGEON_MATERIALS)]){
-      const material=this.materials[name];material.roughness_factor=1;material.metallic_factor=['iron','brass','bronze'].includes(name)?1:0;
-      for(const [suffix,channel] of [['','albedo'],['-normal','normal'],['-orm','orm']]){
-        const texture=(DUNGEON_MATERIALS[name]?.texture??name)+suffix;
-        if(!textures[texture]){
-          const response=await fetch(`/assets/textures/${texture}.png`);if(!response.ok)throw new Error(`Missing material ${texture}`);
-          const image=ShadeImage.fromImageBitmap(await createImageBitmap(await response.blob()));image.color_space=suffix?ColorSpace.None:ColorSpace.SRGB;
-          textures[texture]=ShadeTexture.from(image);
-        }
-        material[`texture_${channel}`]=textures[texture];
-      }
-    }
-    const gpuGeometry=renderer.scenes.obtain(this.scene).geometries;
+    const sceneContext=renderer.scenes.obtain(this.scene);
+    const gpuGeometry=sceneContext.geometries;
     this.gpuGeometry=gpuGeometry;
     this.geometryCache=new GeometryCache(manifest);
     this.modelStore=new ModelStore({manifest,materials:this.materials,models:this.models,read:file=>this.geometryCache.read(file),residentCache:true,dispose:geometry=>gpuGeometry.remove(geometry)});
@@ -151,12 +116,22 @@ export class WorldView {
     const layout = buildLayout();
     this.streaming = new WorldStream(this, layout, this.modelStore);
     await this.engine.entityManager.addSystem(this.streaming);
-    await this.streaming.start(position, p => progress('Loading nearby terrain…', .15 + p * .5));
+    await this.streaming.start(position, p => progress('Loading nearby terrain…', .15 + p * .45));
     await this.engine.entityManager.addSystem(this.meshSystem);
     await this.engine.entityManager.addSystem(this.animations);
     await this.engine.entityManager.addSystem(this.cloth);
     this.streaming.rebuildGround();
-    await this.geometryCache.warm(p=>progress('Loading world assets…',.65+p*.18));
+    progress('Loading GI caches…',.62);
+    const giCache=await loadGICache(manifest,file=>this.geometryCache.read(file));
+    await this.geometryCache.warm(p=>progress('Loading world assets…',.65+p*.15),[GI_CACHE_MANIFEST,...giCache.meta.parts]);
+    await this.modelStore.preloadAll(p=>progress('Preparing GI geometry…',.80+p*.12));
+    this.giCache=WorldGICache.install({
+      cache:giCache,
+      sceneContext,
+      probeClipmap:renderer.probe_clipmap,
+      materials:this.materials,
+      geometriesByFile:this.modelStore.geometriesByFile(),
+    });
     this.banners=new WorldBanners(this,layout.banners);
     this.audio=new WorldAudio(this.engine,layout,this.scene);await this.audio.start();
     this.footsteps=new WorldFootsteps(this);

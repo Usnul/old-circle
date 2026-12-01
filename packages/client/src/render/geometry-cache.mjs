@@ -22,8 +22,8 @@ export class GeometryCache {
     let stored=false;if(cache)try{await cache.put(url,new Response(bytes));stored=true;this.persisted.add(file);}catch{}
     if(!stored)this.memory.set(file,bytes);return bytes.slice(0);
   }
-  async warm(progress=()=>{}){
-    const files=[...new Set(Object.values(this.manifest.models).flat().map(c=>c.file))];let cursor=0,done=0;
+  async warm(progress=()=>{},extraFiles=[]){
+    const files=[...new Set([...Object.values(this.manifest.models).flat().map(c=>c.file),...extraFiles])];let cursor=0,done=0;
     await Promise.all(Array.from({length:4},async()=>{while(cursor<files.length){await this.read(files[cursor++]);progress(++done/files.length);}}));
     await this.prune(files);
   }
@@ -42,8 +42,7 @@ export class GeometryCache {
       }
       completed.sort((a,b)=>a.time-b.time);
       const keep=completed.at(-1)?.name;
-      // Older clients did not record completion. Preserve their unknown caches
-      // until a later warm has a marked predecessor that is safe to retain.
+      // Preserve older caches that lack completion markers until a marked predecessor exists.
       if(!keep)return;
       for(const name of older)if(name!==keep)await this.storage.delete(name);
     }catch{}

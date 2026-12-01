@@ -69,3 +69,13 @@ test('upgrading preserves unmarked legacy caches until a completed predecessor e
   await warm('second-marked');
   expect([...namespaces.keys()]).toEqual(['old-circle-geometry-first-marked','old-circle-geometry-second-marked']);
 });
+
+test('warming includes extra GI cache files in offline storage',async()=>{
+  let online=true;const disk=new Map(),storage={open:async()=>({match:async k=>disk.get(k)?.clone(),put:async(k,r)=>disk.set(k,r)})};
+  const fetcher=async url=>{if(!online)throw new Error('Offline');return new Response(new Uint8Array([url.includes('gi-caches')?9:1]));};
+  const cache=new GeometryCache(manifest,{storage,fetcher});
+  await cache.warm(()=>{},['gi-caches.json','gi-caches-0.bin']);
+  online=false;
+  const reopened=new GeometryCache(manifest,{storage,fetcher});
+  expect([...new Uint8Array(await reopened.read('gi-caches-0.bin'))]).toEqual([9]);
+});

@@ -12,7 +12,8 @@
     "test:watch": "vitest",
     "world:check": "node tools/world-check.mjs",
     "assets:blender": "node tools/build-assets.mjs",
-    "assets:compile": "node tools/compile-assets.mjs"
+    "assets:compile": "node tools/compile-assets.mjs",
+    "assets:gi": "node tools/bake-gi.mjs"
   },
   "devDependencies": { "vitest": "3.2.7" }
 }
