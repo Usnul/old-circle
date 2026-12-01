@@ -18,8 +18,8 @@ importers:
         specifier: workspace:*
         version: link:../game
       '@woosh/meep-engine':
-        specifier: 3.75.0
-        version: 3.75.0(dat.gui@0.7.9)
+        specifier: 3.80.2
+        version: 3.80.2(dat.gui@0.7.9)
       dat.gui:
         specifier: 0.7.9
         version: 0.7.9
@@ -40,8 +40,8 @@ importers:
   packages/game:
     dependencies:
       '@woosh/meep-engine':
-        specifier: 3.75.0
-        version: 3.75.0(dat.gui@0.7.9)
+        specifier: 3.80.2
+        version: 3.80.2(dat.gui@0.7.9)
 
   packages/server:
     dependencies:
@@ -49,8 +49,8 @@ importers:
         specifier: workspace:*
         version: link:../game
       '@woosh/meep-engine':
-        specifier: 3.75.0
-        version: 3.75.0(dat.gui@0.7.9)
+        specifier: 3.80.2
+        version: 3.80.2(dat.gui@0.7.9)
       ws:
         specifier: 8.21.3
         version: 8.21.3
@@ -499,8 +499,8 @@ packages:
   '@vitest/utils@3.2.7':
     resolution: {integrity: sha512-x6BDOd7dyo3PFLY3I9/HJ25X/6OurhGXk2/B9gOZNPF7XDVjeBK4k01lQE5uvDpbuheErh91qYuE1E2OEjK3Rw==}
 
-  '@woosh/meep-engine@3.75.0':
-    resolution: {integrity: sha512-vxmQg5P4MBkBg/rAgkAoX4u/S10asUQhS8e67Qqq71rd949EQyOc8/LFhb6aiGp3JTTdehUTDgdYrQJ9vC6SNg==}
+  '@woosh/meep-engine@3.80.2':
+    resolution: {integrity: sha512-4o6Lc3CPR1OYD6XukTkKNj/iwdZcjrymkaPAYxKfe1DfmJzjKqqexi0FIUBPL71zhaWz/ykBDg3qQoDBouEV3w==}
     engines: {node: '>=24'}
     peerDependencies:
       dat.gui: '>=0.7.0'
@@ -1066,7 +1066,7 @@ snapshots:
       loupe: 3.2.1
       tinyrainbow: 2.0.0
 
-  '@woosh/meep-engine@3.75.0(dat.gui@0.7.9)':
+  '@woosh/meep-engine@3.80.2(dat.gui@0.7.9)':
     dependencies:
       dat.gui: 0.7.9
       opentype.js: 1.3.4

@@ -23,7 +23,7 @@ export function propBounds(prop,manifest,transform=propTransform(prop)) {
 /** Bake one presentation dataset containing both mesh placements and colliders. */
 export function encodeScenery(layout, manifest, dataset = new EntityComponentDataset()) {
   const staticCount = dataset.entityCount;
-  // Sound consumes collider geometry; presentation does not simulate these bodies.
+  // Static colliders remain for lantern-chain contacts; presentation does not simulate rigid bodies.
   if (dataset.isComponentTypeRegistered(RigidBody)) {
     dataset.traverseEntities([RigidBody], (_body, entity) => dataset.removeComponentFromEntity(entity, RigidBody));
   }
